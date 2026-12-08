@@ -478,7 +478,7 @@ impl<'a> CffFontRef<'a> {
         coords: &[F2Dot14],
     ) -> Result<Option<BoundingBox<Fixed>>, Error> {
         let mut bounds = cs::ControlBoundsSink::new();
-        let mut nop_filter = cs::NopFilterSink::new(&mut bounds);
+        let mut nop_filter = cs::NopFilterSink::new(&mut bounds as &mut dyn CommandSink);
         let transform = self.transform(subfont, None);
         let mut transformer = cs::TransformSink::new(&mut nop_filter, transform);
         self.evaluate_charstring(subfont, gid, coords, &mut transformer)?;
@@ -506,7 +506,7 @@ impl<'a> CffFontRef<'a> {
         ppem: Option<f32>,
     ) -> Result<Option<BoundingBox<f32>>, Error> {
         let mut bounds = cs::ControlBoundsSink::new();
-        let mut nop_filter = cs::NopFilterSink::new(&mut bounds);
+        let mut nop_filter = cs::NopFilterSink::new(&mut bounds as &mut dyn CommandSink);
         let transform = self.transform(subfont, ppem);
         let mut transformer = cs::TransformSink::new(&mut nop_filter, transform);
         self.evaluate_charstring(subfont, gid, coords, &mut transformer)?;
@@ -530,7 +530,7 @@ impl<'a> CffFontRef<'a> {
         ppem: Option<f32>,
         pen: &mut impl OutlinePen,
     ) -> Result<Option<f32>, Error> {
-        let mut nop_filter = NopFilterSink::new(pen);
+        let mut nop_filter = NopFilterSink::new(pen as &mut dyn CommandSink);
         let transform = self.transform(subfont, ppem);
         let mut transformer = TransformSink::new(&mut nop_filter, transform);
         let width = self.evaluate_charstring(subfont, gid, coords, &mut transformer)?;

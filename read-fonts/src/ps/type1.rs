@@ -355,7 +355,7 @@ impl Type1Font {
     /// [`evaluate_charstring`]: Self::evaluate_charstring
     pub fn evaluate_extents(&self, gid: GlyphId) -> Result<Option<BoundingBox<Fixed>>, Error> {
         let mut bounds = cs::ControlBoundsSink::new();
-        let mut nop_filter = cs::NopFilterSink::new(&mut bounds);
+        let mut nop_filter = cs::NopFilterSink::new(&mut bounds as &mut dyn CommandSink);
         let transform = self.transform(None);
         let mut transformer = cs::TransformSink::new(&mut nop_filter, transform);
         self.evaluate_charstring(gid, &mut transformer)?;
@@ -381,7 +381,7 @@ impl Type1Font {
         ppem: Option<f32>,
     ) -> Result<Option<BoundingBox<f32>>, Error> {
         let mut bounds = cs::ControlBoundsSink::new();
-        let mut nop_filter = cs::NopFilterSink::new(&mut bounds);
+        let mut nop_filter = cs::NopFilterSink::new(&mut bounds as &mut dyn CommandSink);
         let transform = self.transform(ppem);
         let mut transformer = cs::TransformSink::new(&mut nop_filter, transform);
         self.evaluate_charstring(gid, &mut transformer)?;
@@ -403,7 +403,7 @@ impl Type1Font {
         ppem: Option<f32>,
         pen: &mut impl OutlinePen,
     ) -> Result<Option<f32>, Error> {
-        let mut nop_filter = NopFilterSink::new(pen);
+        let mut nop_filter = NopFilterSink::new(pen as &mut dyn CommandSink);
         let transform = self.transform(ppem);
         let mut transformer = TransformSink::new(&mut nop_filter, transform);
         let width = self.evaluate_charstring(gid, &mut transformer)?;
