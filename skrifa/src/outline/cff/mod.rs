@@ -283,7 +283,7 @@ impl<'a> Outlines<'a> {
         // Only apply hinting if we have a scale
         let apply_hinting = hint && subfont.scale_requested;
         let mut pen_sink = PenSink::new(pen);
-        let mut simplifying_adapter = NopFilterSink::new(&mut pen_sink);
+        let mut simplifying_adapter = NopFilterSink::new(&mut pen_sink as &mut dyn CommandSink);
         let mut transform = Transform {
             matrix: FontMatrix::IDENTITY,
             scale: subfont.scale,

@@ -292,12 +292,11 @@ enum SeacMode {
 
 /// Transient state for evaluating a charstring and handling recursive
 /// subroutine calls.
-struct Evaluator<'a> {
+struct Evaluator<'a, S> {
     context: &'a dyn CharstringContext,
     is_type1: bool,
     blend_state: Option<BlendState<'a>>,
-    /// Erased so drawing and measuring a glyph share one compiled evaluator.
-    sink: &'a mut dyn CommandSink,
+    sink: &'a mut S,
     is_open: bool,
     /// When the flex state is active, moveto commands simply
     /// accumulate vectors on the stack which will be used
@@ -323,11 +322,14 @@ struct Evaluator<'a> {
     ops_done: u32,
 }
 
-impl<'a> Evaluator<'a> {
+impl<'a, S> Evaluator<'a, S>
+where
+    S: CommandSink,
+{
     fn new(
         context: &'a dyn CharstringContext,
         blend_state: Option<BlendState<'a>>,
-        sink: &'a mut dyn CommandSink,
+        sink: &'a mut S,
     ) -> Self {
         let is_type1 = context.kind() == CharstringKind::Type1;
         Self {
@@ -1437,7 +1439,7 @@ impl PendingElement {
 /// elements regardless to match the output.
 ///
 /// See <https://gitlab.freedesktop.org/freetype/freetype/-/blob/80a507a6b8e3d2906ad2c8ba69329bd2fb2a85ef/src/psaux/pshints.c#L1786>
-pub struct NopFilterSink<'a, S> {
+pub struct NopFilterSink<'a, S: ?Sized> {
     is_open: bool,
     start: Option<(Fixed, Fixed)>,
     pending_element: Option<PendingElement>,
@@ -1446,7 +1448,7 @@ pub struct NopFilterSink<'a, S> {
 
 impl<'a, S> NopFilterSink<'a, S>
 where
-    S: CommandSink,
+    S: CommandSink + ?Sized,
 {
     /// Creates a new sink that suppresses degenerate move and line commands
     /// before forwarding the result to the given inner sink.
@@ -1484,7 +1486,7 @@ where
 
 impl<S> CommandSink for NopFilterSink<'_, S>
 where
-    S: CommandSink,
+    S: CommandSink + ?Sized,
 {
     fn hstem(&mut self, y: Fixed, dy: Fixed) {
         self.inner.hstem(y, dy);
