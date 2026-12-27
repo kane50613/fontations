@@ -381,6 +381,10 @@ impl<'a> OutlineGlyph<'a> {
         settings: DrawSettings<'a>,
         pen: &mut ErasedPen<'_>,
     ) -> Result<AdjustedMetrics, DrawError> {
+        // The constant lets the optimizer see that hinted paths are never taken.
+        if !cfg!(feature = "hinting") && matches!(settings.instance, DrawInstance::Hinted { .. }) {
+            return Err(DrawError::NoSources);
+        }
         match (settings.instance, settings.path_style) {
             (DrawInstance::Unhinted(size, location), PathStyle::FreeType) => {
                 self.draw_unhinted(size, location, settings.memory, settings.path_style, pen)
@@ -395,7 +399,7 @@ impl<'a> OutlineGlyph<'a> {
                 },
                 PathStyle::FreeType,
             ) => {
-                if hinting_instance.is_enabled() {
+                if cfg!(feature = "hinting") && hinting_instance.is_enabled() {
                     hinting_instance.draw(
                         self,
                         settings.memory,
