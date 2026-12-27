@@ -562,7 +562,7 @@ impl<'a> FreeTypeScaler<'a> {
         // Use hdmx if hinting is requested and backward compatibility mode
         // is not enabled.
         // <https://gitlab.freedesktop.org/freetype/freetype/-/blob/80a507a6b8e3d2906ad2c8ba69329bd2fb2a85ef/src/truetype/ttgload.c#L2559>
-        let hdmx_width = if self.is_hinted
+        let hdmx_width = if cfg!(feature = "hinting") && self.is_hinted
             && self
                 .hinter
                 .as_ref()
@@ -738,7 +738,7 @@ impl Scaler for FreeTypeScaler<'_> {
             }
         }
         let ins = glyph.instructions();
-        let is_hinted = self.is_hinted;
+        let is_hinted = cfg!(feature = "hinting") && self.is_hinted;
         if self.scale.is_scaled {
             let scale = self.scale;
             if have_deltas {
@@ -998,7 +998,7 @@ impl Scaler for FreeTypeScaler<'_> {
                     }
                     if scale.is_scaled {
                         let mut offset = scale.apply_point(Point::new(x, y));
-                        if self.is_hinted
+                        if cfg!(feature = "hinting") && self.is_hinted
                             && component
                                 .flags
                                 .contains(CompositeGlyphFlags::ROUND_XY_TO_GRID)
@@ -1044,7 +1044,10 @@ impl Scaler for FreeTypeScaler<'_> {
         if have_deltas {
             self.component_delta_count = delta_base;
         }
-        if let (Some(hinter), true) = (self.hinter.as_ref(), self.is_hinted) {
+        if let (Some(hinter), true) = (
+            self.hinter.as_ref(),
+            cfg!(feature = "hinting") && self.is_hinted,
+        ) {
             let ins = glyph.instructions().unwrap_or_default();
             if !ins.is_empty() {
                 // For composite glyphs, the unscaled and original points are
