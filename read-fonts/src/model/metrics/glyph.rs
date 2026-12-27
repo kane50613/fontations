@@ -357,6 +357,12 @@ impl<'a> GlyphMetrics<'a> {
         if let Some(base) = self.only_base_source() {
             return self.extents_batched_one(base, convert, glyphs);
         }
+        if !cfg!(feature = "layered_extents") {
+            for (_, out) in glyphs {
+                *out = convert(None);
+            }
+            return;
+        }
         let sources = ExtentsSources::new(self);
         if let Some(only) = sources.only() {
             return self.extents_batched_one(only, convert, glyphs);
@@ -379,7 +385,7 @@ impl<'a> GlyphMetrics<'a> {
     /// [`OutlineGlyphs`] chooses it.
     fn only_base_source(&self) -> Option<ExtentsSource<'a>> {
         let font = self.font;
-        if font.has_layered_source_in(self.order) {
+        if cfg!(feature = "layered_extents") && font.has_layered_source_in(self.order) {
             return None;
         }
         if let Some(type1) = font.type1_instance() {
@@ -425,7 +431,12 @@ impl<'a> GlyphMetrics<'a> {
             ExtentsSource::Type1(font) => self.extents_batched_type1(font, convert, glyphs),
             source => {
                 for (glyph, out) in glyphs {
-                    *out = convert(self.extents_from_source(&source, glyph));
+                    let extents = if cfg!(feature = "layered_extents") {
+                        self.extents_from_source(&source, glyph)
+                    } else {
+                        None
+                    };
+                    *out = convert(extents);
                 }
             }
         }
