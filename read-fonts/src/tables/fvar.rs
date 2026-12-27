@@ -37,7 +37,29 @@ fn apply_avar2_delta(coord: Fixed, delta_2dot14: f64) -> Fixed {
 
 #[inline(never)]
 fn sort_axis_order(axes: &[VariationAxisRecord], axis_order: &mut [u16]) {
-    axis_order.sort_unstable_by_key(|&i| axes[i as usize].axis_tag());
+    // A heapsort, because the standard sort compiles to over 10 KB for each key it is used with.
+    let tag = |i: u16| axes[i as usize].axis_tag();
+    let sift_down = |axis_order: &mut [u16], mut root: usize| loop {
+        let mut child = 2 * root + 1;
+        if child >= axis_order.len() {
+            break;
+        }
+        if child + 1 < axis_order.len() && tag(axis_order[child]) < tag(axis_order[child + 1]) {
+            child += 1;
+        }
+        if tag(axis_order[root]) >= tag(axis_order[child]) {
+            break;
+        }
+        axis_order.swap(root, child);
+        root = child;
+    };
+    for root in (0..axis_order.len() / 2).rev() {
+        sift_down(axis_order, root);
+    }
+    for end in (1..axis_order.len()).rev() {
+        axis_order.swap(0, end);
+        sift_down(&mut axis_order[..end], 0);
+    }
 }
 
 fn normalize_user_coords<T>(
