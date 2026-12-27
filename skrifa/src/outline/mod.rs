@@ -453,6 +453,9 @@ impl<'a> OutlineGlyph<'a> {
                                 scaled_outline.adjusted_advance_width().to_f32(),
                             )
                         }
+                        PathStyle::HarfBuzz if !cfg!(feature = "harfbuzz_path_style") => {
+                            return Err(DrawError::NoSources);
+                        }
                         PathStyle::HarfBuzz => {
                             let scaled_outline =
                                 HarfBuzzScaler::unhinted(glyf, outline, buf, ppem, coords)?
