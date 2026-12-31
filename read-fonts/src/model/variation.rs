@@ -6,12 +6,14 @@
 //! font at a location.
 
 use super::Font;
+#[cfg(feature = "type1")]
+use crate::ps::type1::MultipleMaster;
 use crate::{
-    ps::type1::MultipleMaster,
     tables::fvar::{Fvar, VariationAxisRecord},
     types::{BigEndian, Fixed, NameId, Tag},
     FontData, FontRead, TableProvider,
 };
+#[cfg(feature = "type1")]
 use alloc::boxed::Box;
 use core::str::FromStr;
 use smallvec::SmallVec;
@@ -337,6 +339,7 @@ fn fvar(font: &Font) -> Option<Fvar<'_>> {
 /// FreeType, and any other the tag `MMA` followed by its index. The axes
 /// take name IDs from 256, which the font's names resolve to the axis names
 /// in its dictionary.
+#[cfg(feature = "type1")]
 pub(crate) fn type1_axis_records(mm: &MultipleMaster) -> Box<[VariationAxisRecord]> {
     let mut default = [Fixed::ZERO; 4];
     mm.default_blend(&mut default);
