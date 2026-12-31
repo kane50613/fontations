@@ -194,6 +194,7 @@ fn unhinted_matches_the_outline_collection() {
         font_test_data::VAZIRMATN_VAR,
         font_test_data::CANTARELL_VF_TRIMMED,
         font_test_data::NOTO_SERIF_DISPLAY_TRIMMED,
+        #[cfg(feature = "varc")]
         font_test_data::varc::CJK_6868,
     ] {
         let font = FontRef::new(data).unwrap();

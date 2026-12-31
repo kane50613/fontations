@@ -378,6 +378,7 @@ impl HintingInstance {
                     }
                     self.kind = HinterKind::Cff(subfonts);
                 }
+                #[cfg(feature = "varc")]
                 OutlineCollectionKind::Varc(..) => {
                     self.kind = HinterKind::Varc;
                 }
@@ -403,7 +404,9 @@ impl HintingInstance {
     pub fn is_enabled(&self) -> bool {
         match &self.kind {
             HinterKind::Glyf(instance) => instance.is_enabled(),
-            HinterKind::Cff(_) | HinterKind::Auto(_) | HinterKind::Varc => true,
+            HinterKind::Cff(_) | HinterKind::Auto(_) => true,
+            #[cfg(feature = "varc")]
+            HinterKind::Varc => true,
             _ => false,
         }
     }
@@ -461,6 +464,7 @@ impl HintingInstance {
                     advance_width,
                 })
             }
+            #[cfg(feature = "varc")]
             (HinterKind::Varc, OutlineKind::Varc(varc, outline)) => {
                 super::with_temporary_memory(glyph, Hinting::None, memory, |buf| {
                     varc.draw(outline, buf, self.size, &self.coords, path_style, pen)?;
@@ -479,6 +483,7 @@ enum HinterKind {
     None,
     Glyf(Box<glyf::HintInstance>),
     Cff(Vec<cff::Subfont>),
+    #[cfg(feature = "varc")]
     Varc,
     Auto(autohint::Instance),
 }

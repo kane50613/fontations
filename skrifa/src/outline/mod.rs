@@ -84,6 +84,7 @@ pub(crate) mod glyf;
 mod hint;
 mod metrics;
 mod unscaled;
+#[cfg(feature = "varc")]
 mod varc;
 
 #[cfg(test)]
@@ -303,6 +304,7 @@ impl<'a> OutlineGlyph<'a> {
                     OutlineGlyphFormat::Cff
                 }
             }
+            #[cfg(feature = "varc")]
             OutlineKind::Varc(..) => OutlineGlyphFormat::Varc,
         }
     }
@@ -312,6 +314,7 @@ impl<'a> OutlineGlyph<'a> {
         match &self.kind {
             OutlineKind::Glyf(_, glyph) => glyph.glyph_id,
             OutlineKind::Cff(_, gid, _) => *gid,
+            #[cfg(feature = "varc")]
             OutlineKind::Varc(_, outline) => outline.glyph_id,
         }
     }
@@ -335,6 +338,7 @@ impl<'a> OutlineGlyph<'a> {
     pub fn has_hinting(&self) -> Option<bool> {
         match &self.kind {
             OutlineKind::Glyf(_, outline) => Some(outline.has_hinting),
+            #[cfg(feature = "varc")]
             OutlineKind::Varc(..) => Some(false),
             _ => None,
         }
@@ -358,6 +362,7 @@ impl<'a> OutlineGlyph<'a> {
     pub fn draw_memory_size(&self, hinting: Hinting) -> usize {
         match &self.kind {
             OutlineKind::Glyf(_, outline) => outline.required_buffer_size(hinting),
+            #[cfg(feature = "varc")]
             OutlineKind::Varc(_, outline) => outline.required_buffer_size(),
             _ => 0,
         }
@@ -484,6 +489,7 @@ impl<'a> OutlineGlyph<'a> {
                     advance_width,
                 })
             }
+            #[cfg(feature = "varc")]
             OutlineKind::Varc(varc, outline) => {
                 with_temporary_memory(self, Hinting::None, user_memory, |buf| {
                     varc.draw(outline, buf, size, coords, path_style, pen)?;
@@ -538,6 +544,7 @@ impl<'a> OutlineGlyph<'a> {
                 let advance = cff.glyph_metrics.advance_width(*glyph_id, coords);
                 Ok(advance)
             }
+            #[cfg(feature = "varc")]
             OutlineKind::Varc(varc, outline) => {
                 with_temporary_memory(self, Hinting::None, user_memory, |buf| {
                     let mut adapter = unscaled::PointsFromPath::new(sink);
@@ -576,6 +583,7 @@ impl<'a> OutlineGlyph<'a> {
         match &self.kind {
             OutlineKind::Glyf(glyf, ..) => &glyf.font,
             OutlineKind::Cff(cff, ..) => &cff.font,
+            #[cfg(feature = "varc")]
             OutlineKind::Varc(varc, ..) => varc.font(),
         }
     }
@@ -584,6 +592,7 @@ impl<'a> OutlineGlyph<'a> {
         match &self.kind {
             OutlineKind::Cff(cff, ..) => cff.units_per_em(),
             OutlineKind::Glyf(glyf, ..) => glyf.units_per_em(),
+            #[cfg(feature = "varc")]
             OutlineKind::Varc(varc, ..) => varc.units_per_em(),
         }
     }
@@ -594,6 +603,7 @@ enum OutlineKind<'a> {
     Glyf(glyf::Outlines<'a>, glyf::Outline<'a>),
     // Third field is subfont index
     Cff(cff::Outlines<'a>, GlyphId, u32),
+    #[cfg(feature = "varc")]
     Varc(varc::Outlines<'a>, varc::Outline),
 }
 
@@ -606,6 +616,7 @@ impl Debug for OutlineKind<'_> {
                 .field(gid)
                 .field(subfont_index)
                 .finish(),
+            #[cfg(feature = "varc")]
             Self::Varc(_, outline) => f.debug_tuple("Varc").field(&outline.glyph_id).finish(),
         }
     }
@@ -620,9 +631,13 @@ pub struct OutlineGlyphCollection<'a> {
 impl<'a> OutlineGlyphCollection<'a> {
     /// Creates a new outline collection for the given font.
     pub fn new(font: &FontRef<'a>) -> Self {
-        let kind = if let Some(varc) = varc::Outlines::new(font) {
-            OutlineCollectionKind::Varc(varc)
-        } else if let Some(glyf) = glyf::Outlines::new(font) {
+        #[cfg(feature = "varc")]
+        if let Some(varc) = varc::Outlines::new(font) {
+            return Self {
+                kind: OutlineCollectionKind::Varc(varc),
+            };
+        }
+        let kind = if let Some(glyf) = glyf::Outlines::new(font) {
             OutlineCollectionKind::Glyf(glyf)
         } else if let Some(cff) = cff::Outlines::new(font) {
             OutlineCollectionKind::Cff(cff)
@@ -648,7 +663,10 @@ impl<'a> OutlineGlyphCollection<'a> {
                 let upem = font.head().ok()?.units_per_em();
                 OutlineCollectionKind::Cff(cff::Outlines::from_cff2(font, upem)?)
             }
+            #[cfg(feature = "varc")]
             OutlineGlyphFormat::Varc => OutlineCollectionKind::Varc(varc::Outlines::new(font)?),
+            #[cfg(not(feature = "varc"))]
+            OutlineGlyphFormat::Varc => return None,
         };
         Some(Self { kind })
     }
@@ -661,6 +679,7 @@ impl<'a> OutlineGlyphCollection<'a> {
                 .is_cff2()
                 .then_some(OutlineGlyphFormat::Cff2)
                 .or(Some(OutlineGlyphFormat::Cff)),
+            #[cfg(feature = "varc")]
             OutlineCollectionKind::Varc(..) => Some(OutlineGlyphFormat::Varc),
             OutlineCollectionKind::None => None,
         }
@@ -676,6 +695,7 @@ impl<'a> OutlineGlyphCollection<'a> {
             OutlineCollectionKind::Cff(cff) => Some(OutlineGlyph {
                 kind: OutlineKind::Cff(cff.clone(), glyph_id, cff.subfont_index(glyph_id)),
             }),
+            #[cfg(feature = "varc")]
             OutlineCollectionKind::Varc(varc) => Some(OutlineGlyph {
                 kind: if let Some(outline) = varc.outline(glyph_id).ok()? {
                     OutlineKind::Varc(varc.clone(), outline)
@@ -691,6 +711,7 @@ impl<'a> OutlineGlyphCollection<'a> {
         let len = match &self.kind {
             OutlineCollectionKind::Glyf(glyf) => glyf.glyph_count() as u32,
             OutlineCollectionKind::Cff(cff) => cff.glyph_count() as u32,
+            #[cfg(feature = "varc")]
             OutlineCollectionKind::Varc(varc) => varc.glyph_count(),
             OutlineCollectionKind::None => 0,
         };
@@ -718,6 +739,7 @@ impl<'a> OutlineGlyphCollection<'a> {
     pub fn prefer_interpreter(&self) -> bool {
         match &self.kind {
             OutlineCollectionKind::Glyf(glyf) => glyf.prefer_interpreter(),
+            #[cfg(feature = "varc")]
             OutlineCollectionKind::Varc(varc) => varc.prefer_interpreter(),
             _ => true,
         }
@@ -751,6 +773,7 @@ impl<'a> OutlineGlyphCollection<'a> {
     pub fn fractional_size_hinting(&self) -> bool {
         match &self.kind {
             OutlineCollectionKind::Glyf(glyf) => glyf.fractional_size_hinting,
+            #[cfg(feature = "varc")]
             OutlineCollectionKind::Varc(varc) => varc.fractional_size_hinting(),
             _ => true,
         }
@@ -762,6 +785,7 @@ impl<'a> OutlineGlyphCollection<'a> {
         match &self.kind {
             OutlineCollectionKind::Glyf(glyf) => glyf.stored_glyph_count(),
             OutlineCollectionKind::Cff(cff) => cff.glyph_count() as u32,
+            #[cfg(feature = "varc")]
             OutlineCollectionKind::Varc(varc) => varc.glyph_count(),
             OutlineCollectionKind::None => 0,
         }
@@ -771,6 +795,7 @@ impl<'a> OutlineGlyphCollection<'a> {
         match &self.kind {
             OutlineCollectionKind::Glyf(glyf) => Some(&glyf.font),
             OutlineCollectionKind::Cff(cff) => Some(&cff.font),
+            #[cfg(feature = "varc")]
             OutlineCollectionKind::Varc(varc) => Some(varc.font()),
             OutlineCollectionKind::None => None,
         }
@@ -782,6 +807,7 @@ enum OutlineCollectionKind<'a> {
     None,
     Glyf(glyf::Outlines<'a>),
     Cff(cff::Outlines<'a>),
+    #[cfg(feature = "varc")]
     Varc(varc::Outlines<'a>),
 }
 
@@ -791,6 +817,7 @@ impl Debug for OutlineCollectionKind<'_> {
             Self::None => write!(f, "None"),
             Self::Glyf(..) => f.debug_tuple("Glyf").finish(),
             Self::Cff(..) => f.debug_tuple("Cff").finish(),
+            #[cfg(feature = "varc")]
             Self::Varc(..) => f.debug_tuple("Varc").finish(),
         }
     }

@@ -105,6 +105,7 @@ impl<'a> Outlines<'a> {
         self.top_dict.charstrings.count() as usize
     }
 
+    #[cfg(feature = "varc")]
     pub(crate) fn variation_axis_count(&self) -> usize {
         self.top_dict
             .var_store
