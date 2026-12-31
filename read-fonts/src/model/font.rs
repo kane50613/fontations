@@ -69,6 +69,7 @@ use core::{
 };
 use smallvec::SmallVec;
 use types::{F2Dot14, Fixed, GlyphId, Point};
+#[cfg(feature = "standalone_cff")]
 use yoke::Yoke;
 
 /// A font at one location in its design space.
@@ -120,6 +121,7 @@ impl Font {
         InstanceBuilder {
             font: self.shared().clone(),
             coords: CoordStorage::default(),
+            #[cfg(feature = "type1")]
             type1_blend: SmallVec::new(),
         }
     }
@@ -299,6 +301,7 @@ impl Font {
             Repr::Default(font) => font.metrics(),
             // A Type 1 font's metrics come from dictionaries that no
             // location changes.
+            #[cfg(feature = "type1")]
             Repr::Varied(varied) if matches!(varied.kind, VariedKind::Type1(_)) => {
                 varied.font.metrics()
             }
@@ -315,6 +318,7 @@ impl Font {
     pub fn style_metrics(&self) -> &StyleMetrics {
         match &self.0 {
             Repr::Default(font) => font.style_metrics(),
+            #[cfg(feature = "type1")]
             Repr::Varied(varied) if matches!(varied.kind, VariedKind::Type1(_)) => {
                 varied.font.style_metrics()
             }
@@ -428,6 +432,7 @@ impl Font {
             Repr::Default(font) => font.sfnt().map(|sfnt| &sfnt.default_location),
             Repr::Varied(varied) => match &varied.kind {
                 VariedKind::Sfnt(sfnt) => Some(&sfnt.location),
+                #[cfg(feature = "type1")]
                 VariedKind::Type1(_) => None,
             },
         }
@@ -455,6 +460,7 @@ impl Font {
         };
         Some(match &self.0 {
             Repr::Varied(varied) => match &varied.kind {
+                #[cfg(feature = "type1")]
                 VariedKind::Type1(type1) => font.instance(&type1.weights),
                 VariedKind::Sfnt(_) => font.default_instance(),
             },
@@ -565,6 +571,7 @@ impl Font {
             Repr::Default(_) => &[],
             Repr::Varied(varied) => match &varied.kind {
                 VariedKind::Sfnt(sfnt) => cache(sfnt).get_or_init(|| compute(varied)),
+                #[cfg(feature = "type1")]
                 VariedKind::Type1(_) => &[],
             },
         }
@@ -829,6 +836,7 @@ pub struct InstanceBuilder {
     coords: CoordStorage,
     /// The blend coordinates of a Type 1 multiple master location, which
     /// `coords` holds rounded to 2.14. The weights are computed from these.
+    #[cfg(feature = "type1")]
     type1_blend: SmallVec<[Fixed; 4]>,
 }
 
@@ -905,6 +913,7 @@ impl InstanceBuilder {
                 colr_scalars: Once::new(),
                 vvar_scalars: Once::new(),
             }),
+            #[cfg(feature = "type1")]
             KindRepr::Type1(type1) => {
                 let Some(mm) = type1.font.multiple_master() else {
                     return Font(Repr::Default(self.font));
@@ -915,6 +924,7 @@ impl InstanceBuilder {
             }
             // A standalone CFF font has no axes, so no coordinates reach
             // here; it is at its default location.
+            #[cfg(feature = "standalone_cff")]
             KindRepr::StandaloneCff(_) => return Font(Repr::Default(self.font)),
         };
         Font(Repr::Varied(Arc::new(VariedInstance {
@@ -932,6 +942,7 @@ impl InstanceBuilder {
         V: IntoIterator,
         V::Item: Into<Variation>,
     {
+        #[cfg(feature = "type1")]
         if let Some(mm) = self.font.multiple_master() {
             // Design coordinates, starting from each axis's default.
             let axes = self.font.type1_axes();
@@ -970,6 +981,7 @@ impl InstanceBuilder {
     }
 
     fn set_coords(&mut self, coords: impl IntoIterator<Item = NormalizedCoord>) {
+        #[cfg(feature = "type1")]
         if let Some(mm) = self.font.multiple_master() {
             // Blend coordinates, with the default blend for any not given.
             let mut blend: SmallVec<[Fixed; 4]> = SmallVec::from_elem(Fixed::ZERO, mm.axes().len());
@@ -1004,6 +1016,7 @@ impl InstanceBuilder {
     /// The weights are computed from `blend` itself. The coordinates are
     /// those the weights give back, which rounding in the weights can move
     /// from `blend` by the smallest step, as FreeType reports them.
+    #[cfg(feature = "type1")]
     fn set_type1_blend(&mut self, blend: SmallVec<[Fixed; 4]>) {
         let font = self.font.clone();
         let Some(mm) = font.multiple_master() else {
@@ -1111,36 +1124,42 @@ impl SharedFont {
         let source = source.into();
         let kind = if let Some(tables) = Tables::new(source.clone(), index) {
             Some(KindRepr::Sfnt(SfntCaches::new(Arc::new(tables), index)))
-        } else if let Source::Blob(blob) = &source {
-            match Format::new(blob) {
-                Some(Format::Type1) => Type1Font::new(blob).ok().map(|font| {
-                    let axes = font
-                        .multiple_master()
-                        .map(super::variation::type1_axis_records)
-                        .unwrap_or_default();
-                    KindRepr::Type1(Type1Data { font, axes })
-                }),
-                Some(Format::Cff(count)) if index < count => {
-                    let font = Yoke::<CffFontRef<'static>, Arc<Blob>>::try_attach_to_cart(
-                        Arc::new(blob.clone()),
-                        |blob| CffFontRef::new_cff(blob, index, None),
-                    )
-                    .ok()?;
-                    // A subfont that cannot be read fails only its own
-                    // glyphs, not the font.
-                    let count = font.get().num_subfonts().min(CACHED_SUBFONTS as _);
-                    let subfonts = (0..count)
-                        .map(|index| font.get().subfont(index, &[]).ok())
-                        .collect();
-                    Some(KindRepr::StandaloneCff(StandaloneCffData {
-                        font,
-                        subfonts,
-                        index,
-                        unicode_charmap: Once::new(),
-                        cid_glyphs: Once::new(),
-                    }))
+        } else if cfg!(any(feature = "type1", feature = "standalone_cff")) {
+            if let Source::Blob(blob) = &source {
+                match Format::new(blob) {
+                    #[cfg(feature = "type1")]
+                    Some(Format::Type1) => Type1Font::new(blob).ok().map(|font| {
+                        let axes = font
+                            .multiple_master()
+                            .map(super::variation::type1_axis_records)
+                            .unwrap_or_default();
+                        KindRepr::Type1(Type1Data { font, axes })
+                    }),
+                    #[cfg(feature = "standalone_cff")]
+                    Some(Format::Cff(count)) if index < count => {
+                        let font = Yoke::<CffFontRef<'static>, Arc<Blob>>::try_attach_to_cart(
+                            Arc::new(blob.clone()),
+                            |blob| CffFontRef::new_cff(blob, index, None),
+                        )
+                        .ok()?;
+                        // A subfont that cannot be read fails only its own
+                        // glyphs, not the font.
+                        let count = font.get().num_subfonts().min(CACHED_SUBFONTS as _);
+                        let subfonts = (0..count)
+                            .map(|index| font.get().subfont(index, &[]).ok())
+                            .collect();
+                        Some(KindRepr::StandaloneCff(StandaloneCffData {
+                            font,
+                            subfonts,
+                            index,
+                            unicode_charmap: Once::new(),
+                            cid_glyphs: Once::new(),
+                        }))
+                    }
+                    _ => None,
                 }
-                _ => None,
+            } else {
+                None
             }
         } else {
             None
@@ -1165,14 +1184,18 @@ impl SharedFont {
     pub(super) fn kind(&self) -> Kind<'_> {
         match &self.0.kind {
             KindRepr::Sfnt(sfnt) => Kind::Sfnt(&sfnt.tables, sfnt.index),
+            #[cfg(feature = "type1")]
             KindRepr::Type1(type1) => Kind::Type1(&type1.font),
+            #[cfg(feature = "standalone_cff")]
             KindRepr::StandaloneCff(cff) => Kind::Cff(cff.font.get().clone(), cff.index),
         }
     }
 
     /// Returns the design space of a Type 1 multiple master font.
     fn multiple_master(&self) -> Option<&MultipleMaster> {
+        #[allow(unreachable_patterns)]
         match &self.0.kind {
+            #[cfg(feature = "type1")]
             KindRepr::Type1(type1) => type1.font.multiple_master(),
             _ => None,
         }
@@ -1181,7 +1204,9 @@ impl SharedFont {
     /// Returns the axes of a Type 1 multiple master font, which is empty
     /// for any other font.
     fn type1_axes(&self) -> &[VariationAxisRecord] {
+        #[allow(unreachable_patterns)]
         match &self.0.kind {
+            #[cfg(feature = "type1")]
             KindRepr::Type1(type1) => &type1.axes,
             _ => &[],
         }
@@ -1236,6 +1261,7 @@ impl SharedFont {
     /// kind.
     #[inline]
     pub(super) fn sfnt(&self) -> Option<&SfntCaches> {
+        #[allow(unreachable_patterns)]
         match &self.0.kind {
             KindRepr::Sfnt(sfnt) => Some(sfnt),
             _ => None,
@@ -1276,32 +1302,39 @@ impl SharedFont {
     }
 
     pub(super) fn standalone_cff_unicode_charmap(&self) -> Option<&crate::ps::UnicodeCharmap> {
-        let KindRepr::StandaloneCff(cff) = &self.0.kind else {
-            return None;
-        };
-        Some(cff.unicode_charmap.get_or_init(|| {
-            #[cfg(feature = "agl")]
-            {
-                let cff = cff.font.get();
-                if cff.is_cid() {
-                    return crate::ps::UnicodeCharmap::default();
+        #[cfg(feature = "standalone_cff")]
+        {
+            let KindRepr::StandaloneCff(cff) = &self.0.kind else {
+                return None;
+            };
+            Some(cff.unicode_charmap.get_or_init(|| {
+                #[cfg(feature = "agl")]
+                {
+                    let cff = cff.font.get();
+                    if cff.is_cid() {
+                        return crate::ps::UnicodeCharmap::default();
+                    }
+                    crate::ps::UnicodeCharmap::from_glyph_names(
+                        cff.charset()
+                            .into_iter()
+                            .flat_map(|charset| charset.iter())
+                            .filter_map(|(glyph, sid)| {
+                                let name = core::str::from_utf8(cff.string(sid)?).ok()?;
+                                Some((glyph, name))
+                            }),
+                    )
                 }
-                crate::ps::UnicodeCharmap::from_glyph_names(
-                    cff.charset()
-                        .into_iter()
-                        .flat_map(|charset| charset.iter())
-                        .filter_map(|(glyph, sid)| {
-                            let name = core::str::from_utf8(cff.string(sid)?).ok()?;
-                            Some((glyph, name))
-                        }),
-                )
-            }
-            #[cfg(not(feature = "agl"))]
-            {
-                let _ = cff;
-                crate::ps::UnicodeCharmap::default()
-            }
-        }))
+                #[cfg(not(feature = "agl"))]
+                {
+                    let _ = cff;
+                    crate::ps::UnicodeCharmap::default()
+                }
+            }))
+        }
+        #[cfg(not(feature = "standalone_cff"))]
+        {
+            None
+        }
     }
 
     /// Returns the horizontal glyph metrics, parsed once for the font.
@@ -1436,7 +1469,9 @@ impl SharedFont {
     }
 
     fn standalone_cff(&self) -> Option<&CffFontRef<'_>> {
+        #[allow(unreachable_patterns)]
         match &self.0.kind {
+            #[cfg(feature = "standalone_cff")]
             KindRepr::StandaloneCff(cff) => Some(cff.font.get()),
             _ => None,
         }
@@ -1448,30 +1483,39 @@ impl SharedFont {
     /// As in FreeType, the table ends at the largest CID and the first glyph
     /// with a CID is kept.
     fn cid_glyphs(&self) -> Option<&[u16]> {
-        let KindRepr::StandaloneCff(data) = &self.0.kind else {
-            return None;
-        };
-        let cff = data.font.get();
-        if !cff.is_cid() {
-            return None;
-        }
-        let glyphs = data.cid_glyphs.get_or_init(|| {
-            let num_glyphs = cff.num_glyphs();
-            let Some(charset) = cff.charset() else {
-                return Box::new([0]);
+        #[cfg(feature = "standalone_cff")]
+        {
+            let KindRepr::StandaloneCff(data) = &self.0.kind else {
+                return None;
             };
-            cid_table(|| {
-                charset
-                    .iter()
-                    .filter(move |(glyph, _)| glyph.to_u32() < num_glyphs)
-                    .map(|(glyph, cid)| (glyph.to_u32() as u16, cid.to_u16() as usize))
-            })
-        });
-        Some(glyphs)
+            let cff = data.font.get();
+            if !cff.is_cid() {
+                return None;
+            }
+            let glyphs = data.cid_glyphs.get_or_init(|| {
+                let num_glyphs = cff.num_glyphs();
+                let Some(charset) = cff.charset() else {
+                    return Box::new([0]);
+                };
+                cid_table(|| {
+                    charset
+                        .iter()
+                        .filter(move |(glyph, _)| glyph.to_u32() < num_glyphs)
+                        .map(|(glyph, cid)| (glyph.to_u32() as u16, cid.to_u16() as usize))
+                })
+            });
+            Some(glyphs)
+        }
+        #[cfg(not(feature = "standalone_cff"))]
+        {
+            None
+        }
     }
 
     fn standalone_cff_subfonts(&self) -> Option<&[Option<Subfont>]> {
+        #[allow(unreachable_patterns)]
         match &self.0.kind {
+            #[cfg(feature = "standalone_cff")]
             KindRepr::StandaloneCff(cff) => Some(&cff.subfonts),
             _ => None,
         }
@@ -1563,6 +1607,7 @@ impl SharedFont {
     ///
     /// For non-SFNT fonts, this will return an empty set of tables.
     fn tables(&self) -> &Tables {
+        #[allow(irrefutable_let_patterns)]
         if let KindRepr::Sfnt(sfnt) = &self.0.kind {
             &sfnt.tables
         } else {
@@ -1575,6 +1620,7 @@ impl SharedFont {
 /// a CID.
 ///
 /// `cids` yields each glyph and its CID, glyph zero first with CID zero.
+#[cfg(feature = "standalone_cff")]
 fn cid_table<I: Iterator<Item = (u16, usize)>>(cids: impl Fn() -> I) -> Box<[u16]> {
     let max_cid = cids().map(|(_, cid)| cid).max().unwrap_or(0);
     let mut glyphs = alloc::vec![0u16; max_cid + 1];
@@ -1611,11 +1657,14 @@ struct SharedFontRepr {
 )]
 enum KindRepr {
     Sfnt(SfntCaches),
+    #[cfg(feature = "type1")]
     Type1(Type1Data),
+    #[cfg(feature = "standalone_cff")]
     StandaloneCff(StandaloneCffData),
 }
 
 /// A Type 1 font and the axes of its design space, if it has one.
+#[cfg(feature = "type1")]
 struct Type1Data {
     font: Type1Font,
     axes: Box<[VariationAxisRecord]>,
@@ -1699,6 +1748,7 @@ impl SfntCaches {
     }
 }
 
+#[cfg(feature = "standalone_cff")]
 struct StandaloneCffData {
     font: Yoke<CffFontRef<'static>, Arc<Blob>>,
     /// The first [`CACHED_SUBFONTS`] subfonts, parsed when the font is
@@ -1766,10 +1816,12 @@ struct VariedInstance {
 /// SFNT fonts and Type 1 multiple master fonts have variation axes.
 enum VariedKind {
     Sfnt(VariedSfnt),
+    #[cfg(feature = "type1")]
     Type1(VariedType1),
 }
 
 /// A Type 1 multiple master font at a location.
+#[cfg(feature = "type1")]
 struct VariedType1 {
     /// The weight of each master.
     weights: SmallVec<[Fixed; 16]>,
@@ -1929,6 +1981,7 @@ impl VariedInstance {
     fn sfnt(&self) -> &VariedSfnt {
         match &self.kind {
             VariedKind::Sfnt(sfnt) => sfnt,
+            #[cfg(feature = "type1")]
             VariedKind::Type1(_) => panic!("not an SFNT instance"),
         }
     }

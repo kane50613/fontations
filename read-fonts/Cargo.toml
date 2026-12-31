@@ -32,7 +32,10 @@ experimental_font_api = []
 # and cargo fails to resolve a feature that does not exist. Keeping it empty
 # lets them upgrade before they edit their manifests.
 experimental_traverse = []
-default = ["std"]
+default = ["std", "standalone_cff"]
+# Loads standalone CFF fonts outside an SFNT container. SFNT fonts with a `CFF` or `CFF2` table do
+# not need this feature.
+standalone_cff = []
 serde = ["dep:serde", "font-types/serde"]
 libm = ["dep:core_maths"]
 # Support for mapping glyph names <-> unicode via the Adobe glyph list
